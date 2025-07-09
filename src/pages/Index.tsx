@@ -91,6 +91,11 @@ const Index = () => {
     setCurrentView('viewer');
   };
 
+  const handleDocumentDelete = (documentId: string) => {
+    setDocuments(prev => prev.filter(doc => doc.id !== documentId));
+    setCurrentView('home');
+  };
+
   const filteredDocuments = documents.filter(doc => {
     const matchesSearch = doc.extractedData.Name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
                          doc.type.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -124,6 +129,7 @@ const Index = () => {
             document={selectedDocument}
             onBack={() => setCurrentView('home')}
             onVerify={handleDocumentVerify}
+            onDelete={handleDocumentDelete}
           />
         </div>
       </div>

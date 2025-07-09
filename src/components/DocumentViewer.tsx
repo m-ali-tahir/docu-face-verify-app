@@ -2,6 +2,17 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { 
   ArrowLeft, 
   Copy, 
@@ -9,7 +20,8 @@ import {
   ShieldCheck, 
   CreditCard, 
   FileText, 
-  BookOpen 
+  BookOpen,
+  Trash2
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { DocumentData } from "./DocumentCard";
@@ -18,6 +30,7 @@ interface DocumentViewerProps {
   document: DocumentData;
   onBack: () => void;
   onVerify: (document: DocumentData) => void;
+  onDelete: (documentId: string) => void;
 }
 
 const getDocumentIcon = (type: string) => {
@@ -39,7 +52,7 @@ const formatFieldName = (key: string) => {
     .replace(/_/g, ' ');
 };
 
-export const DocumentViewer = ({ document, onBack, onVerify }: DocumentViewerProps) => {
+export const DocumentViewer = ({ document, onBack, onVerify, onDelete }: DocumentViewerProps) => {
   const { toast } = useToast();
   const Icon = getDocumentIcon(document.type);
 
@@ -179,6 +192,29 @@ export const DocumentViewer = ({ document, onBack, onVerify }: DocumentViewerPro
           </CardContent>
         </Card>
       )}
+
+      <AlertDialog>
+        <AlertDialogTrigger asChild>
+          <Button variant="destructive" className="w-full">
+            <Trash2 className="h-4 w-4 mr-2" />
+            Delete Document
+          </Button>
+        </AlertDialogTrigger>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete Document</AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want to delete this document? This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => onDelete(document.id)}>
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 };
