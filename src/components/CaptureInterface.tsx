@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Camera, Upload, Scan, CheckCircle, AlertCircle } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { extractDocumentFields, checkBackendHealth } from "@/services/api";
 
 interface CaptureInterfaceProps {
   onDocumentCaptured: (extractedData: any) => void;
@@ -11,6 +12,7 @@ interface CaptureInterfaceProps {
 export const CaptureInterface = ({ onDocumentCaptured }: CaptureInterfaceProps) => {
   const [isProcessing, setIsProcessing] = useState(false);
   const [capturedImage, setCapturedImage] = useState<string | null>(null);
+  const [isBackendConnected, setIsBackendConnected] = useState<boolean | null>(null);
   const { toast } = useToast();
 
   const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -27,21 +29,37 @@ export const CaptureInterface = ({ onDocumentCaptured }: CaptureInterfaceProps) 
     setIsProcessing(true);
     
     try {
-      // Simulate OCR processing
-      await new Promise(resolve => setTimeout(resolve, 2000));
+      // Check backend connection first
+      const isConnected = await checkBackendHealth();
+      setIsBackendConnected(isConnected);
       
-      // Mock extracted data based on your Python code structure
-      const mockData = {
-        DocumentType: 'National Identity Card',
-        Country: 'Pakistan',
-        Name: 'AHMAD HASSAN',
-        FatherName: 'MUHAMMAD HASSAN',
-        Gender: 'Male',
-        DOB: '15-06-1990',
-        ID_Number: '12345-1234567-1'
-      };
+      if (!isConnected) {
+        // Fallback to mock data if backend is not available
+        toast({
+          title: "Backend Offline",
+          description: "Using demo mode with sample data",
+          variant: "default",
+        });
+        
+        await new Promise(resolve => setTimeout(resolve, 1500));
+        
+        const mockData = {
+          DocumentType: 'National Identity Card',
+          Country: 'Pakistan',
+          Name: 'AHMAD HASSAN',
+          FatherName: 'MUHAMMAD HASSAN',
+          Gender: 'Male',
+          DOB: '15-06-1990',
+          ID_Number: '12345-1234567-1'
+        };
 
-      onDocumentCaptured(mockData);
+        onDocumentCaptured(mockData);
+        return;
+      }
+
+      // Use real OCR backend
+      const extractedData = await extractDocumentFields(file);
+      onDocumentCaptured(extractedData);
       
       toast({
         title: "Document Processed!",
@@ -50,7 +68,7 @@ export const CaptureInterface = ({ onDocumentCaptured }: CaptureInterfaceProps) 
     } catch (error) {
       toast({
         title: "Processing Failed",
-        description: "Could not extract document details",
+        description: error instanceof Error ? error.message : "Could not extract document details",
         variant: "destructive",
       });
     } finally {

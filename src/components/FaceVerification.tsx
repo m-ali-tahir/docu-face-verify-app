@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { 
@@ -11,6 +11,8 @@ import {
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { DocumentData } from "./DocumentCard";
+import { useCamera } from "@/hooks/useCamera";
+import { verifyFaceWithDocument, checkBackendHealth } from "@/services/api";
 
 interface FaceVerificationProps {
   document: DocumentData;
@@ -19,65 +21,119 @@ interface FaceVerificationProps {
 }
 
 export const FaceVerification = ({ document, onBack, onVerified }: FaceVerificationProps) => {
-  const [isCapturing, setIsCapturing] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [verificationResult, setVerificationResult] = useState<{
     success: boolean;
     confidence: number;
     distance: number;
   } | null>(null);
-  const videoRef = useRef<HTMLVideoElement>(null);
+  const [documentFile, setDocumentFile] = useState<File | null>(null);
   const { toast } = useToast();
+  const { videoRef, isActive, error, startCamera, stopCamera, capturePhoto } = useCamera();
+
+  useEffect(() => {
+    return () => {
+      stopCamera(); // Cleanup on unmount
+    };
+  }, [stopCamera]);
 
   const startCapture = async () => {
-    setIsCapturing(true);
     try {
-      // In a real app, this would access the camera
-      // For demo purposes, we'll simulate the process
-      toast({
-        title: "Camera Access",
-        description: "This would access your device camera for face verification",
-      });
-      
-      // Simulate camera access delay
-      setTimeout(() => {
-        setIsCapturing(false);
-        processVerification();
-      }, 2000);
+      await startCamera();
     } catch (error) {
       toast({
         title: "Camera Error",
         description: "Could not access camera",
         variant: "destructive",
       });
-      setIsCapturing(false);
     }
   };
 
-  const processVerification = async () => {
+  const handleCapture = async () => {
+    try {
+      const capturedFile = await capturePhoto();
+      if (!capturedFile) {
+        toast({
+          title: "Capture Failed",
+          description: "Could not capture photo",
+          variant: "destructive",
+        });
+        return;
+      }
+
+      stopCamera();
+      await processVerification(capturedFile);
+    } catch (error) {
+      toast({
+        title: "Capture Error",
+        description: "Failed to capture selfie",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const processVerification = async (selfieFile: File) => {
+    if (!documentFile) {
+      toast({
+        title: "No Document",
+        description: "Document image not available for verification",
+        variant: "destructive",
+      });
+      return;
+    }
+
     setIsProcessing(true);
     
     try {
-      // Simulate face recognition processing
-      await new Promise(resolve => setTimeout(resolve, 3000));
+      // Check backend connection
+      const isConnected = await checkBackendHealth();
       
-      // Mock verification result (in real app, this would come from your Python backend)
-      const mockResult = {
-        success: Math.random() > 0.3, // 70% success rate for demo
-        confidence: 0.85,
-        distance: 0.45
-      };
+      if (!isConnected) {
+        // Fallback to mock verification
+        toast({
+          title: "Backend Offline",
+          description: "Using demo verification mode",
+        });
+        
+        await new Promise(resolve => setTimeout(resolve, 2000));
+        
+        const mockResult = {
+          success: Math.random() > 0.3,
+          confidence: 0.85,
+          distance: 0.45
+        };
+        
+        setVerificationResult(mockResult);
+        
+        if (mockResult.success) {
+          const verifiedDocument = { ...document, isVerified: true };
+          onVerified(verifiedDocument);
+          
+          toast({
+            title: "Verification Successful!",
+            description: `Face match confirmed with ${(mockResult.confidence * 100).toFixed(1)}% confidence`,
+          });
+        } else {
+          toast({
+            title: "Verification Failed",
+            description: "Face does not match the document photo",
+            variant: "destructive",
+          });
+        }
+        return;
+      }
+
+      // Use real face verification
+      const result = await verifyFaceWithDocument(documentFile, selfieFile);
+      setVerificationResult(result);
       
-      setVerificationResult(mockResult);
-      
-      if (mockResult.success) {
-        // Update document as verified
+      if (result.success) {
         const verifiedDocument = { ...document, isVerified: true };
         onVerified(verifiedDocument);
         
         toast({
           title: "Verification Successful!",
-          description: `Face match confirmed with ${(mockResult.confidence * 100).toFixed(1)}% confidence`,
+          description: `Face match confirmed with ${(result.confidence * 100).toFixed(1)}% confidence`,
         });
       } else {
         toast({
@@ -89,7 +145,7 @@ export const FaceVerification = ({ document, onBack, onVerified }: FaceVerificat
     } catch (error) {
       toast({
         title: "Processing Error",
-        description: "Could not process face verification",
+        description: error instanceof Error ? error.message : "Could not process face verification",
         variant: "destructive",
       });
     } finally {
@@ -185,30 +241,39 @@ export const FaceVerification = ({ document, onBack, onVerified }: FaceVerificat
           </div>
 
           <div className="space-y-4">
-            <div className="aspect-square bg-muted/30 rounded-lg flex items-center justify-center">
-              {isCapturing || isProcessing ? (
-                <div className="text-center space-y-4">
-                  <Loader2 className="h-12 w-12 text-primary animate-spin mx-auto" />
-                  <div>
-                    <p className="font-medium">
-                      {isCapturing ? 'Accessing Camera...' : 'Processing...'}
-                    </p>
-                    <p className="text-sm text-muted-foreground">
-                      {isCapturing 
-                        ? 'Please allow camera access' 
-                        : 'Comparing faces using AI recognition'
-                      }
-                    </p>
+            <div className="space-y-4">
+              {isActive ? (
+                <div className="relative">
+                  <video
+                    ref={videoRef}
+                    autoPlay
+                    playsInline
+                    className="w-full rounded-lg"
+                  />
+                  <div className="absolute inset-0 border-2 border-primary rounded-lg pointer-events-none" />
+                </div>
+              ) : isProcessing ? (
+                <div className="aspect-square bg-muted/30 rounded-lg flex items-center justify-center">
+                  <div className="text-center space-y-4">
+                    <Loader2 className="h-12 w-12 text-primary animate-spin mx-auto" />
+                    <div>
+                      <p className="font-medium">Processing...</p>
+                      <p className="text-sm text-muted-foreground">
+                        Comparing faces using AI recognition
+                      </p>
+                    </div>
                   </div>
                 </div>
               ) : (
-                <div className="text-center space-y-4">
-                  <Camera className="h-12 w-12 text-muted-foreground mx-auto" />
-                  <div>
-                    <p className="font-medium">Ready to Capture</p>
-                    <p className="text-sm text-muted-foreground">
-                      Position your face in the center
-                    </p>
+                <div className="aspect-square bg-muted/30 rounded-lg flex items-center justify-center">
+                  <div className="text-center space-y-4">
+                    <Camera className="h-12 w-12 text-muted-foreground mx-auto" />
+                    <div>
+                      <p className="font-medium">Ready to Capture</p>
+                      <p className="text-sm text-muted-foreground">
+                        Position your face in the center
+                      </p>
+                    </div>
                   </div>
                 </div>
               )}
@@ -222,21 +287,26 @@ export const FaceVerification = ({ document, onBack, onVerified }: FaceVerificat
             </div>
 
             <Button 
-              onClick={startCapture} 
-              disabled={isCapturing || isProcessing}
+              onClick={isActive ? handleCapture : startCapture} 
+              disabled={isProcessing}
               variant="capture"
               className="w-full"
               size="lg"
             >
-              {isCapturing || isProcessing ? (
+              {isProcessing ? (
                 <>
                   <Loader2 className="h-5 w-5 mr-2 animate-spin" />
-                  {isCapturing ? 'Starting Camera...' : 'Verifying...'}
+                  Verifying...
+                </>
+              ) : isActive ? (
+                <>
+                  <Camera className="h-5 w-5 mr-2" />
+                  Capture Photo
                 </>
               ) : (
                 <>
                   <Camera className="h-5 w-5 mr-2" />
-                  Start Verification
+                  Start Camera
                 </>
               )}
             </Button>
